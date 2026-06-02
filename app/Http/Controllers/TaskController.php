@@ -407,4 +407,182 @@ class TaskController extends Controller
 
         return view('tasks.overview', compact('tasks', 'category', 'counts', 'workspace'));
     }
+
+    /**
+     * CSV columns for the tasks import/export.
+     * `assigned_to_email` is optional — if provided, must match a workspace member.
+     */
+    public const CSV_COLUMNS = [
+        'title', 'description', 'priority', 'category',
+        'start_date', 'end_date', 'assigned_to_email',
+    ];
+
+    public function tasksToolsPage()
+    {
+        $this->authorizePermission('task_view_any');
+        $user = auth()->user();
+        $workspace = $user->currentWorkspace;
+        abort_unless($workspace, 403);
+
+        $projects = Project::forWorkspace($workspace->id)
+            ->orderBy('title')
+            ->get(['id', 'title']);
+
+        return view('tasks.import-export', compact('workspace', 'projects'));
+    }
+
+    public function exportTasksCsv(Request $request)
+    {
+        $this->authorizePermission('task_view_any');
+        $user = auth()->user();
+        $workspace = $user->currentWorkspace;
+        abort_unless($workspace, 403);
+
+        $projectId = $request->get('project_id');
+
+        $query = Task::query()
+            ->whereHas('project', fn ($q) => $q->where('workspace_id', $workspace->id))
+            ->with(['project:id,title', 'assignedTo:id,email'])
+            ->orderBy('project_id')
+            ->orderBy('title');
+
+        if ($projectId) {
+            $query->where('project_id', $projectId);
+            $projectName = Project::where('id', $projectId)->where('workspace_id', $workspace->id)->value('title') ?? 'project';
+            $filename = 'tasks-' . \Illuminate\Support\Str::slug($projectName) . '-' . now()->format('Y-m-d') . '.csv';
+        } else {
+            $filename = 'tasks-ws' . $workspace->id . '-' . now()->format('Y-m-d') . '.csv';
+        }
+
+        $tasks = $query->get();
+
+        return response()->streamDownload(function () use ($tasks) {
+            $out = fopen('php://output', 'w');
+            fputcsv($out, array_merge(['project_title'], self::CSV_COLUMNS));
+            foreach ($tasks as $t) {
+                fputcsv($out, [
+                    $t->project?->title ?? '',
+                    $t->title,
+                    $t->description,
+                    $t->priority,
+                    $t->category,
+                    optional($t->start_date)->format('Y-m-d'),
+                    optional($t->end_date)->format('Y-m-d'),
+                    $t->assignedTo?->email ?? '',
+                ]);
+            }
+            fclose($out);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    public function downloadTasksTemplate()
+    {
+        $this->authorizePermission('task_view_any');
+        return response()->streamDownload(function () {
+            $out = fopen('php://output', 'w');
+            fputcsv($out, self::CSV_COLUMNS);
+            // Example rows so the audit author knows the format.
+            fputcsv($out, [
+                'Fix homepage title tag',
+                'Title is missing the primary keyword; rewrite to ~60 chars.',
+                'high', 'content',
+                now()->toDateString(),
+                now()->addDays(3)->toDateString(),
+                '',
+            ]);
+            fputcsv($out, [
+                'Compress hero image (currently 2.1 MB)',
+                'Resize + convert to WebP; current LCP is 4.2 s on mobile.',
+                'medium', 'web',
+                now()->toDateString(),
+                now()->addDays(5)->toDateString(),
+                '',
+            ]);
+            fclose($out);
+        }, 'tasks-import-template.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    public function importTasksCsv(Request $request)
+    {
+        $this->authorizePermission('task_create');
+        $user = auth()->user();
+        $workspace = $user->currentWorkspace;
+        abort_unless($workspace, 403);
+
+        $data = $request->validate([
+            'project_id' => 'required|exists:projects,id',
+            'file'       => 'required|file|mimes:csv,txt|max:5120',
+        ]);
+
+        $project = Project::where('id', $data['project_id'])
+            ->where('workspace_id', $workspace->id)
+            ->first();
+        abort_unless($project, 403, 'Project not in current workspace.');
+
+        $stage = TaskStage::forWorkspace($workspace->id)->ordered()->first();
+        if (!$stage) {
+            return back()->withErrors(['file' => 'No task stages defined for this workspace.']);
+        }
+
+        $handle = fopen($request->file('file')->getRealPath(), 'r');
+        if (!$handle) {
+            return back()->withErrors(['file' => 'Could not open the uploaded file.']);
+        }
+
+        $header = fgetcsv($handle);
+        if (!$header) {
+            fclose($handle);
+            return back()->withErrors(['file' => 'Empty file.']);
+        }
+        $header = array_map(fn ($h) => strtolower(trim((string) $h)), $header);
+
+        $validPriority = ['low', 'medium', 'high', 'critical'];
+        $validCategory = ['web', 'content', 'general'];
+
+        $created = 0; $updated = 0; $skipped = 0;
+        $existingTitles = Task::where('project_id', $project->id)->pluck('id', 'title');
+
+        // Cache workspace member emails for fast assignee lookups.
+        $memberIdsByEmail = \App\Models\User::whereIn('id',
+            \App\Models\WorkspaceMember::where('workspace_id', $workspace->id)->pluck('user_id')
+        )->pluck('id', 'email');
+
+        while (($row = fgetcsv($handle)) !== false) {
+            if (count(array_filter($row, fn ($v) => $v !== null && $v !== '')) === 0) continue;
+            $r = array_combine($header, array_pad($row, count($header), null));
+            $title = trim((string) ($r['title'] ?? ''));
+            if ($title === '') { $skipped++; continue; }
+
+            $assignedTo = null;
+            if (!empty($r['assigned_to_email'])) {
+                $assignedTo = $memberIdsByEmail[trim($r['assigned_to_email'])] ?? null;
+            }
+
+            $attrs = [
+                'description'   => $r['description'] ?? null,
+                'priority'      => in_array(strtolower($r['priority'] ?? ''), $validPriority, true) ? strtolower($r['priority']) : 'medium',
+                'category'      => in_array(strtolower($r['category'] ?? ''), $validCategory, true) ? strtolower($r['category']) : 'general',
+                'start_date'    => !empty($r['start_date']) ? \Illuminate\Support\Carbon::parse($r['start_date']) : null,
+                'end_date'      => !empty($r['end_date'])   ? \Illuminate\Support\Carbon::parse($r['end_date'])   : null,
+                'assigned_to'   => $assignedTo,
+            ];
+
+            if (isset($existingTitles[$title])) {
+                Task::where('id', $existingTitles[$title])->update($attrs);
+                $updated++;
+            } else {
+                Task::create($attrs + [
+                    'project_id'    => $project->id,
+                    'title'         => $title,
+                    'task_stage_id' => $stage->id,
+                    'created_by'    => $user->id,
+                    'progress'      => 0,
+                ]);
+                $created++;
+            }
+        }
+        fclose($handle);
+
+        return back()->with('status', "Tasks imported into '{$project->title}': {$created} created, {$updated} updated, {$skipped} skipped.");
+    }
 }
