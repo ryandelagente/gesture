@@ -144,7 +144,11 @@ class WorkspaceInvitationController extends Controller
                 auth()->login($result['user']);
             }
 
-            return redirect()->route('workspaces.show', $result['workspace']->id);
+            // Redirect to dashboard rather than workspaces.show — the latter is
+            // gated by `permission:workspace_view`, which freshly-invited users
+            // don't always have on this install.
+            return redirect()->route('dashboard')->with('status',
+                __('You have joined :workspace.', ['workspace' => $result['workspace']->name]));
         } catch (\Illuminate\Validation\ValidationException $e) {
             throw $e; // Re-throw validation exceptions
         } catch (\Exception $e) {
