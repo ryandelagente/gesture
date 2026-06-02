@@ -114,8 +114,13 @@ class WorkspaceInvitationController extends Controller
                 abort(404);
             }
 
-            $existingUser = auth()->check();
-            
+            // Match show(): the invited email is "existing" if anyone is logged
+            // in OR if a user with that email already has an account. Without
+            // this, the page hides the password field for an existing email
+            // but accept() still demands one → "Password required for new user".
+            $existingAccount = \App\Models\User::where('email', $invitation->email)->first();
+            $existingUser = auth()->check() || $existingAccount !== null;
+
             if (!$existingUser) {
                 $request->validate([
                     'password' => 'required|min:8|confirmed'
@@ -127,7 +132,14 @@ class WorkspaceInvitationController extends Controller
                 $request->password
             );
 
-            if (!$existingUser) {
+            if (!auth()->check()) {
+                if ($existingAccount) {
+                    // Existing account that wasn't logged in — don't auto-login via
+                    // an invite token, send them to /login with a flash message.
+                    return redirect()->route('login')->with('status',
+                        __('Invitation accepted. Please sign in to access :workspace.',
+                          ['workspace' => $result['workspace']->name]));
+                }
                 auth()->login($result['user']);
             }
 
