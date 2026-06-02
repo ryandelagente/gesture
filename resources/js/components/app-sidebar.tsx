@@ -54,10 +54,14 @@ export function AppSidebar() {
 
         // Projects
         if (hasPermission(permissions, 'project_view_any')) {
+            const projectChildren = [
+                { title: t('All Projects'), href: route('projects.index') },
+                { title: t('Import / Export'), href: route('projects.tools') },
+            ];
             items.push({
                 title: t('Projects'),
-                href: route('projects.index'),
                 icon: FolderOpen,
+                children: projectChildren,
             });
         }
 
@@ -69,7 +73,19 @@ export function AppSidebar() {
                 title: t('All Tasks'),
                 href: route('tasks.index')
             });
-            
+
+            taskChildren.push({
+                title: t('Content overview'),
+                href: route('tasks.overview')
+            });
+
+            if (hasPermission(permissions, 'task_create')) {
+                taskChildren.push({
+                    title: t('Import / Export'),
+                    href: route('tasks.tools')
+                });
+            }
+
             if (hasPermission(permissions, 'task_manage_stages')) {
                 taskChildren.push({
                     title: t('Task Stages'),
