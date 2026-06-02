@@ -240,6 +240,11 @@ class TaskController extends Controller
             'progress' => 0
         ]);
 
+        // Notify the assignee if one was set.
+        if ($task->assigned_to) {
+            $this->sendTaskAssignedEmail($task, $task->assigned_to);
+        }
+
         return back()->with('success', __('Task created successfully!'));
     }
 
@@ -264,9 +269,41 @@ class TaskController extends Controller
             'milestone_id' => 'nullable|exists:project_milestones,id'
         ]);
 
+        $previousAssignee = $task->assigned_to;
         $task->update($validated);
 
+        // Email only when the assignee actually changed to a different user.
+        if (
+            array_key_exists('assigned_to', $validated)
+            && $validated['assigned_to']
+            && (int) $validated['assigned_to'] !== (int) $previousAssignee
+        ) {
+            $this->sendTaskAssignedEmail($task->fresh(), (int) $validated['assigned_to']);
+        }
+
         return back()->with('success', __('Task updated successfully!'));
+    }
+
+    /**
+     * Email the user a task has just been assigned to. Silent on failure so
+     * a flaky SMTP doesn't break the task save itself.
+     */
+    private function sendTaskAssignedEmail(Task $task, int $assigneeId): void
+    {
+        try {
+            $assignee = \App\Models\User::find($assigneeId);
+            if (!$assignee || !$assignee->email) return;
+            $task->loadMissing('project');
+            \Illuminate\Support\Facades\Mail::to($assignee->email)->send(
+                new \App\Mail\TaskAssignedToYou($task, $assignee, auth()->user())
+            );
+        } catch (\Throwable $e) {
+            \Log::warning('Task assignment email failed', [
+                'task_id'  => $task->id,
+                'assignee' => $assigneeId,
+                'error'    => $e->getMessage(),
+            ]);
+        }
     }
 
     public function destroy(Task $task)
