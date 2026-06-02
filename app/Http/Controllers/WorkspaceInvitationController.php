@@ -129,7 +129,8 @@ class WorkspaceInvitationController extends Controller
 
             $result = $this->workspaceService->acceptInvitation(
                 $token,
-                $request->password
+                $request->password,
+                auth()->user()
             );
 
             if (!auth()->check()) {

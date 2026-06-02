@@ -102,9 +102,9 @@ class WorkspaceService
         return $invitation;
     }
 
-    public function acceptInvitation(string $token, ?string $password = null): array
+    public function acceptInvitation(string $token, ?string $password = null, ?User $authUser = null): array
     {
-        return DB::transaction(function () use ($token, $password) {
+        return DB::transaction(function () use ($token, $password, $authUser) {
             $invitation = WorkspaceInvitation::where('token', $token)
                 ->where('accepted_at', null)
                 ->firstOrFail();
@@ -113,25 +113,33 @@ class WorkspaceService
                 throw new \Exception('Invitation has expired');
             }
 
-            $user = User::where('email', $invitation->email)->first();
-            
+            // Pick the user to attach:
+            //  1. If someone is logged in, attach THEIR account — standard SaaS UX
+            //     where any signed-in user clicking the link joins under their own
+            //     identity, regardless of the email the invitation was sent to.
+            //  2. Otherwise look up by the invitation email.
+            //  3. If neither matches, create a new user (requires a password).
+            $user = $authUser ?? User::where('email', $invitation->email)->first();
+
             if (!$user) {
                 if (!$password) {
                     throw new \Exception('Password required for new user');
                 }
-                
                 $user = $this->createUserFromInvitation($invitation, $password);
             }
 
-            WorkspaceMember::create([
-                'workspace_id' => $invitation->workspace_id,
-                'user_id' => $user->id,
-                'role' => $invitation->role,
-                'status' => 'active',
-                'invited_by' => $invitation->invited_by,
-                'invited_at' => $invitation->created_at,
-                'joined_at' => now()
-            ]);
+            // Idempotent — don't duplicate membership if a previous half-finished
+            // accept already added them.
+            WorkspaceMember::firstOrCreate(
+                ['workspace_id' => $invitation->workspace_id, 'user_id' => $user->id],
+                [
+                    'role'       => $invitation->role,
+                    'status'     => 'active',
+                    'invited_by' => $invitation->invited_by,
+                    'invited_at' => $invitation->created_at,
+                    'joined_at'  => now(),
+                ]
+            );
 
             $invitation->update(['accepted_at' => now()]);
 
