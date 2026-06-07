@@ -7,7 +7,7 @@ import { useSidebarSettings } from '@/contexts/SidebarContext';
 import { useBrand } from '@/contexts/BrandContext';
 import { type NavItem } from '@/types';
 import { Link, usePage, router } from '@inertiajs/react';
-import { BookOpen, Contact, Folder, LayoutGrid, ShoppingBag, Users, Tag, FileIcon, Settings, BarChart, Barcode, FileText, Briefcase, CheckSquare, Calendar, CreditCard, Nfc, Ticket, Gift, DollarSign, MessageSquare, CalendarDays, Palette, Image, Mail, Mail as VCard, ChevronDown, Building2, Globe, FolderOpen, Clock, Bug, Receipt, TrendingUp, Bot, Video, Bell, HelpCircle, Workflow, Activity, Archive } from 'lucide-react';
+import { BookOpen, Contact, Folder, LayoutGrid, ShoppingBag, Users, Tag, FileIcon, Settings, BarChart, Barcode, FileText, Briefcase, CheckSquare, Calendar, CreditCard, Nfc, Ticket, Gift, DollarSign, MessageSquare, CalendarDays, Palette, Image, Mail, Mail as VCard, ChevronDown, Building2, Globe, FolderOpen, Clock, Bug, Receipt, TrendingUp, Bot, Video, Bell, HelpCircle, Workflow, Activity, Archive, Search } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Button } from '@/components/ui/button';
 import AppLogo from './app-logo';
@@ -65,39 +65,36 @@ export function AppSidebar() {
             });
         }
 
-        // Tasks
+        // Tasks — split into two top-level sections (SEO Tasks, Web Tasks),
+        // each opening the task list scoped to its exact category.
         if (hasPermission(permissions, 'task_view_any')) {
-            const taskChildren = [];
-            
-            taskChildren.push({
-                title: t('All Tasks'),
-                href: route('tasks.index')
-            });
+            const canCreate = hasPermission(permissions, 'task_create');
+            const canStages = hasPermission(permissions, 'task_manage_stages');
 
-            taskChildren.push({
-                title: t('Content overview'),
-                href: route('tasks.overview')
-            });
+            // Shared workspace-wide links repeated under each section.
+            const sharedTaskLinks = [
+                ...(canCreate ? [{ title: t('Import / Export'), href: route('tasks.tools') }] : []),
+                ...(canStages ? [{ title: t('Task Stages'), href: route('task-stages.index') }] : []),
+            ];
 
-            if (hasPermission(permissions, 'task_create')) {
-                taskChildren.push({
-                    title: t('Import / Export'),
-                    href: route('tasks.tools')
-                });
-            }
-
-            if (hasPermission(permissions, 'task_manage_stages')) {
-                taskChildren.push({
-                    title: t('Task Stages'),
-                    href: route('task-stages.index')
-                });
-            }
-            
             items.push({
-                title: t('Tasks'),
-                icon: CheckSquare,
-                children: taskChildren.length > 0 ? taskChildren : undefined,
-                href: taskChildren.length === 0 ? route('tasks.index') : undefined
+                title: t('SEO Tasks'),
+                icon: Search,
+                children: [
+                    { title: t('All SEO Tasks'), href: route('tasks.index', { category: 'seo' }) },
+                    { title: t('Overview'), href: route('tasks.overview') + '?category=seo' },
+                    ...sharedTaskLinks,
+                ],
+            });
+
+            items.push({
+                title: t('Web Tasks'),
+                icon: Globe,
+                children: [
+                    { title: t('All Web Tasks'), href: route('tasks.index', { category: 'web' }) },
+                    { title: t('Overview'), href: route('tasks.overview') + '?category=web' },
+                    ...sharedTaskLinks,
+                ],
             });
         }
 

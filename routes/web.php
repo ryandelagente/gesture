@@ -526,6 +526,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         // Task checklists
         Route::post('tasks/{task}/checklists', [\App\Http\Controllers\TaskChecklistController::class, 'store'])->middleware('permission:task_manage_checklists')->name('task-checklists.store');
+        Route::post('tasks/{task}/checklists/bulk', [\App\Http\Controllers\TaskChecklistController::class, 'bulkStore'])->middleware('permission:task_manage_checklists')->name('task-checklists.bulk-store');
         Route::put('task-checklists/{taskChecklist}', [\App\Http\Controllers\TaskChecklistController::class, 'update'])->middleware('permission:task_manage_checklists')->name('task-checklists.update');
         Route::delete('task-checklists/{taskChecklist}', [\App\Http\Controllers\TaskChecklistController::class, 'destroy'])->middleware('permission:task_manage_checklists')->name('task-checklists.destroy');
         Route::post('task-checklists/{taskChecklist}/toggle', [\App\Http\Controllers\TaskChecklistController::class, 'toggle'])->middleware('permission:task_manage_checklists')->name('task-checklists.toggle');

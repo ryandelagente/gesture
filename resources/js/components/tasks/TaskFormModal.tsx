@@ -17,9 +17,17 @@ interface Props {
     projects: Project[];
     members: User[];
     milestones?: ProjectMilestone[];
+    defaultCategory?: 'seo' | 'web';
 }
 
-export default function TaskFormModal({ isOpen, onClose, task, projects, members, milestones = [] }: Props) {
+// Today's date as YYYY-MM-DD (local time), used to default a new task's start date.
+const todayStr = () => {
+    const d = new Date();
+    const offset = d.getTimezoneOffset();
+    return new Date(d.getTime() - offset * 60_000).toISOString().split('T')[0];
+};
+
+export default function TaskFormModal({ isOpen, onClose, task, projects, members, milestones = [], defaultCategory }: Props) {
     const { t } = useTranslation();
     const isEditing = !!task;
     const [formData, setFormData] = useState({
@@ -28,8 +36,8 @@ export default function TaskFormModal({ isOpen, onClose, task, projects, members
         title: task?.title || '',
         description: task?.description || '',
         priority: task?.priority || 'medium',
-        category: task?.category || 'general',
-        start_date: task?.start_date || '',
+        category: task?.category || defaultCategory || '',
+        start_date: task?.start_date || todayStr(),
         end_date: task?.end_date || '',
         assigned_to: task?.assigned_to?.id?.toString() || 'none'
     });
@@ -52,7 +60,7 @@ export default function TaskFormModal({ isOpen, onClose, task, projects, members
                 title: task.title,
                 description: task.description || '',
                 priority: task.priority,
-                category: (task as any).category || 'general',
+                category: (task as any).category || '',
                 start_date: task.start_date?.split('T')[0] || '',
                 end_date: task.end_date?.split('T')[0] || '',
                 assigned_to: task.assigned_to?.id?.toString() || 'none'
@@ -65,15 +73,15 @@ export default function TaskFormModal({ isOpen, onClose, task, projects, members
                 title: '',
                 description: '',
                 priority: 'medium',
-                category: 'general',
-                start_date: '',
+                category: defaultCategory || '',
+                start_date: todayStr(),
                 end_date: '',
                 assigned_to: 'none'
             });
             setCurrentMilestones([]);
             setCurrentMembers([]);
         }
-    }, [task, projects, members]);
+    }, [task, projects, members, defaultCategory]);
 
     const handleProjectChange = (projectId: string) => {
         setFormData(prev => ({
@@ -96,6 +104,12 @@ export default function TaskFormModal({ isOpen, onClose, task, projects, members
 
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
+
+        if (!formData.category) {
+            toast.error(t('Please choose SEO or Web'));
+            return;
+        }
+
         const submitData = {
             ...formData,
             milestone_id: formData.milestone_id === 'none' ? '' : formData.milestone_id,
@@ -204,16 +218,22 @@ export default function TaskFormModal({ isOpen, onClose, task, projects, members
 
                     <div>
                         <label className="block text-sm font-medium text-gray-700 mb-2">
-                            {t('Type')}
+                            {t('Type')} *
                         </label>
                         <Select value={formData.category} onValueChange={(value) => setFormData({...formData, category: value})}>
                             <SelectTrigger>
-                                <SelectValue />
+                                <SelectValue placeholder={t('Select SEO or Web')} />
                             </SelectTrigger>
                             <SelectContent className="z-[9999]">
+                                <SelectItem value="seo">{t('SEO Task')}</SelectItem>
                                 <SelectItem value="web">{t('Web Task')}</SelectItem>
-                                <SelectItem value="content">{t('Content Task')}</SelectItem>
-                                <SelectItem value="general">{t('General')}</SelectItem>
+                                {/* Legacy categories — only offered when editing a task that already has one, so its type isn't silently lost. */}
+                                {isEditing && formData.category === 'content' && (
+                                    <SelectItem value="content">{t('Content Task')}</SelectItem>
+                                )}
+                                {isEditing && formData.category === 'general' && (
+                                    <SelectItem value="general">{t('General')}</SelectItem>
+                                )}
                             </SelectContent>
                         </Select>
                     </div>

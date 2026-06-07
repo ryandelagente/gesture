@@ -39,6 +39,7 @@ interface Props {
         assigned_to?: string;
         search?: string;
         view?: string;
+        category?: string;
     };
     project_name?: string;
     userWorkspaceRole?: string;
@@ -86,15 +87,17 @@ export default function TasksIndex({ tasks, projects, stages, members, filters, 
         if (selectedStage !== 'all') params.stage_id = selectedStage;
         if (selectedPriority !== 'all') params.priority = selectedPriority;
         if (selectedAssignee !== 'all') params.assigned_to = selectedAssignee;
+        if (filters.category) params.category = filters.category;
         params.view = viewMode;
         if (project_name) params.project_name = project_name;
-        
+
         router.get(route('tasks.index'), params, { preserveState: true, preserveScroll: true });
     };
 
     const handleFilter = (key: string, value: string) => {
         const params: any = { page: 1 };
         if (searchTerm) params.search = searchTerm;
+        if (filters.category) params.category = filters.category;
         if (key === 'project_id') setSelectedProject(value);
         if (key === 'stage_id') setSelectedStage(value);
         if (key === 'priority') setSelectedPriority(value);
@@ -184,7 +187,9 @@ export default function TasksIndex({ tasks, projects, stages, members, filters, 
         setSelectedAssignee('all');
         setSearchTerm('');
         setShowFilters(false);
-        router.get(route('tasks.index'), { page: 1, view: 'kanban' }, { preserveState: true, preserveScroll: true });
+        const params: any = { page: 1, view: 'kanban' };
+        if (filters.category) params.category = filters.category;
+        router.get(route('tasks.index'), params, { preserveState: true, preserveScroll: true });
     };
 
     const handleDeleteConfirm = () => {
@@ -238,21 +243,26 @@ export default function TasksIndex({ tasks, projects, stages, members, filters, 
         });
     }
 
+    // Section label when the list is scoped to a task type (driven by the sidebar SEO/Web links).
+    const sectionLabel = filters.category === 'seo' ? t('SEO Tasks')
+        : filters.category === 'web' ? t('Web Tasks')
+        : t('Tasks');
+
     const breadcrumbs = [
         { title: t('Dashboard'), href: route('dashboard') },
         ...(project_name ? [{ title: t('Projects'), href: route('projects.index') }] : []),
-        { title: project_name ? `${project_name} - ${t('Tasks')}` : t('Tasks') }
+        { title: project_name ? `${project_name} - ${sectionLabel}` : sectionLabel }
     ];
 
     return (
-        <PageTemplate 
-            title={project_name ? `${project_name} - ${t('Tasks Management')}` : t('Tasks Management')} 
+        <PageTemplate
+            title={project_name ? `${project_name} - ${sectionLabel}` : sectionLabel}
             url="/tasks"
             actions={pageActions}
             breadcrumbs={breadcrumbs}
             noPadding
         >
-            <Head title={t('Tasks')} />
+            <Head title={sectionLabel} />
             
             {/* Overview Row */}
             <Card className="mb-4 hover:shadow-md transition-shadow">
@@ -315,6 +325,7 @@ export default function TasksIndex({ tasks, projects, stages, members, filters, 
                                                 if (selectedAssignee !== 'all') params.assigned_to = selectedAssignee;
                                                 params.view = viewMode;
                                                 if (project_name) params.project_name = project_name;
+                                                if (filters.category) params.category = filters.category;
                                                 router.get(route('tasks.index'), params, { preserveState: true, preserveScroll: true });
                                             }, 500);
                                         }}
@@ -356,6 +367,7 @@ export default function TasksIndex({ tasks, projects, stages, members, filters, 
                                         if (selectedPriority !== 'all') params.priority = selectedPriority;
                                         if (selectedAssignee !== 'all') params.assigned_to = selectedAssignee;
                                         if (project_name) params.project_name = project_name;
+                                        if (filters.category) params.category = filters.category;
                                         router.get(route('tasks.index'), params, { preserveState: true, preserveScroll: true });
                                     }}
                                     className="h-7 px-2"
@@ -374,6 +386,7 @@ export default function TasksIndex({ tasks, projects, stages, members, filters, 
                                         if (selectedPriority !== 'all') params.priority = selectedPriority;
                                         if (selectedAssignee !== 'all') params.assigned_to = selectedAssignee;
                                         if (project_name) params.project_name = project_name;
+                                        if (filters.category) params.category = filters.category;
                                         router.get(route('tasks.index'), params, { preserveState: true, preserveScroll: true });
                                     }}
                                     className="h-7 px-2"
@@ -392,6 +405,7 @@ export default function TasksIndex({ tasks, projects, stages, members, filters, 
                                         if (selectedPriority !== 'all') params.priority = selectedPriority;
                                         if (selectedAssignee !== 'all') params.assigned_to = selectedAssignee;
                                         if (project_name) params.project_name = project_name;
+                                        if (filters.category) params.category = filters.category;
                                         router.get(route('tasks.index'), params, { preserveState: true, preserveScroll: true });
                                     }}
                                     className="h-7 px-2"
@@ -413,6 +427,7 @@ export default function TasksIndex({ tasks, projects, stages, members, filters, 
                                             if (selectedAssignee !== 'all') params.assigned_to = selectedAssignee;
                                             params.view = viewMode;
                                             if (project_name) params.project_name = project_name;
+                                            if (filters.category) params.category = filters.category;
                                             router.get(route('tasks.index'), params, { preserveState: true, preserveScroll: true });
                                         }}
                                     >
@@ -1087,6 +1102,7 @@ export default function TasksIndex({ tasks, projects, stages, members, filters, 
                 projects={projects}
                 members={members}
                 milestones={editingTask?.project?.milestones || []}
+                defaultCategory={filters.category === 'seo' || filters.category === 'web' ? filters.category : undefined}
             />
 
             {/* Delete Modal */}

@@ -60,6 +60,7 @@ export interface Task {
     title: string;
     description?: string;
     priority: 'low' | 'medium' | 'high' | 'critical';
+    category?: string;
     start_date?: string;
     end_date?: string;
     assigned_to?: number;

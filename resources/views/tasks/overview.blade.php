@@ -19,6 +19,7 @@
         th { background:#f8fafc; color:#6b7280; font-size:11px; text-transform:uppercase; letter-spacing:.05em; }
         tr:last-child td { border-bottom:none; }
         .badge { display:inline-block; padding:2px 8px; border-radius:4px; font-size:11px; font-weight:600; }
+        .b-seo     { background:#dcfce7; color:#166534; }
         .b-web     { background:#dbeafe; color:#1e40af; }
         .b-content { background:#fef3c7; color:#92400e; }
         .b-general { background:#e5e7eb; color:#374151; }
@@ -27,6 +28,8 @@
         .b-high     { background:#fee2e2; color:#991b1b; }
         .b-critical { background:#fecaca; color:#7f1d1d; }
         .muted { color:#9ca3af; font-size:12px; }
+        .bar { width:84px; height:6px; background:#e5e7eb; border-radius:999px; overflow:hidden; display:inline-block; vertical-align:middle; }
+        .bar-fill { height:100%; background:#10b981; border-radius:999px; }
         a.proj { color:#2563eb; text-decoration:none; }
         a.proj:hover { text-decoration:underline; }
         .empty { text-align:center; padding:36px; color:#9ca3af; font-style:italic; }
@@ -41,8 +44,9 @@
 
     @php
         $tabs = [
-            'content' => 'Content tasks',
+            'seo'     => 'SEO tasks',
             'web'     => 'Web tasks',
+            'content' => 'Content tasks',
             'general' => 'General',
             'all'     => 'All',
         ];
@@ -64,6 +68,7 @@
                 <th>Type</th>
                 <th>Priority</th>
                 <th>Stage</th>
+                <th>Progress</th>
                 <th>Assignee</th>
                 <th>Due</th>
             </tr>
@@ -76,11 +81,20 @@
                     <td><span class="badge b-{{ $t->category ?: 'general' }}">{{ ucfirst($t->category ?: 'general') }}</span></td>
                     <td><span class="badge b-{{ $t->priority }}">{{ ucfirst($t->priority) }}</span></td>
                     <td>{{ $t->taskStage?->name ?? '—' }}</td>
+                    <td style="min-width:120px">
+                        @php
+                            $total = $t->checklists->count();
+                            $done  = $t->checklists->where('is_completed', true)->count();
+                            $pct   = $total ? intval($done / $total * 100) : (int) $t->progress;
+                        @endphp
+                        <div class="bar"><div class="bar-fill" style="width:{{ $pct }}%"></div></div>
+                        <span class="muted" style="margin-left:6px; font-size:11px">{{ $total ? "$done/$total" : "{$pct}%" }}</span>
+                    </td>
                     <td>{{ $t->assignedTo?->name ?? '—' }}</td>
                     <td>{{ $t->end_date ? $t->end_date->format('M j') : '—' }}</td>
                 </tr>
             @empty
-                <tr><td colspan="7" class="empty">No tasks in this category.</td></tr>
+                <tr><td colspan="8" class="empty">No tasks in this category.</td></tr>
             @endforelse
         </tbody>
     </table>

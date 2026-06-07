@@ -65,6 +65,10 @@ class TaskController extends Controller
             $query->where('assigned_to', $request->assigned_to);
         }
 
+        if ($request->category) {
+            $query->where('category', $request->category);
+        }
+
         if ($request->search) {
             $query->where('title', 'like', '%' . $request->search . '%');
         }
@@ -77,7 +81,7 @@ class TaskController extends Controller
         } else {
             $perPage = $request->get('per_page', 20);
             $perPage = in_array($perPage, [20, 50, 100]) ? $perPage : 20;
-            $tasks = $query->latest()->paginate($perPage);
+            $tasks = $query->latest()->paginate($perPage)->withQueryString();
         }
 
         // Apply same access control to projects dropdown as used for task filtering
@@ -109,7 +113,7 @@ class TaskController extends Controller
             'stages' => $stages,
             'members' => $members,
             'filters' => array_merge(
-                $request->only(['project_id', 'stage_id', 'priority', 'assigned_to', 'search', 'per_page']),
+                $request->only(['project_id', 'stage_id', 'priority', 'assigned_to', 'search', 'per_page', 'category']),
                 ['view' => $view]
             ),
             'project_name' => $request->project_name,
@@ -215,7 +219,7 @@ class TaskController extends Controller
             'title' => 'required|string|max:255',
             'description' => 'nullable|string',
             'priority' => 'required|in:low,medium,high,critical',
-            'category' => 'nullable|in:web,content,general',
+            'category' => 'nullable|in:web,content,general,seo',
             'start_date' => 'nullable|date',
             'end_date' => 'nullable|date|after:start_date',
             'assigned_to' => 'nullable|exists:users,id'
@@ -262,7 +266,7 @@ class TaskController extends Controller
             'title' => 'required|string|max:255',
             'description' => 'nullable|string',
             'priority' => 'required|in:low,medium,high,critical',
-            'category' => 'nullable|in:web,content,general',
+            'category' => 'nullable|in:web,content,general,seo',
             'start_date' => 'nullable|date',
             'end_date' => 'nullable|date|after:start_date',
             'assigned_to' => 'nullable|exists:users,id',
@@ -383,14 +387,14 @@ class TaskController extends Controller
         abort_unless($workspace, 403);
 
         $category = $request->get('category', 'content');
-        $valid    = ['web', 'content', 'general', 'all'];
+        $valid    = ['seo', 'web', 'content', 'general', 'all'];
         if (!in_array($category, $valid, true)) {
             $category = 'content';
         }
 
         $query = Task::query()
             ->whereHas('project', fn ($q) => $q->where('workspace_id', $workspace->id))
-            ->with(['project:id,title', 'taskStage:id,name', 'assignedTo:id,name'])
+            ->with(['project:id,title', 'taskStage:id,name', 'assignedTo:id,name', 'checklists:id,task_id,is_completed'])
             ->orderBy('end_date');
 
         if ($category !== 'all') {
@@ -537,7 +541,7 @@ class TaskController extends Controller
         $header = array_map(fn ($h) => strtolower(trim((string) $h)), $header);
 
         $validPriority = ['low', 'medium', 'high', 'critical'];
-        $validCategory = ['web', 'content', 'general'];
+        $validCategory = ['web', 'content', 'general', 'seo'];
 
         $created = 0; $updated = 0; $skipped = 0;
         $existingTitles = Task::where('project_id', $project->id)->pluck('id', 'title');

@@ -2,10 +2,12 @@ import React, { useState } from 'react';
 import { router } from '@inertiajs/react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { CheckSquare, Square, Plus, MoreHorizontal, Edit, Trash2, Calendar, User } from 'lucide-react';
+import { CheckSquare, Square, Plus, MoreHorizontal, Edit, Trash2, Calendar, User, List } from 'lucide-react';
 import { Task, TaskChecklist as ChecklistItem, User as UserType } from '@/types';
+import { toast } from '@/components/custom-toast';
 
 interface Props {
     task: Task;
@@ -16,6 +18,8 @@ interface Props {
 
 export default function TaskChecklist({ task, checklist, members, onUpdate }: Props) {
     const [newItem, setNewItem] = useState('');
+    const [bulkMode, setBulkMode] = useState(false);
+    const [bulkText, setBulkText] = useState('');
     const [editingItem, setEditingItem] = useState<number | null>(null);
     const [editData, setEditData] = useState({
         title: '',
@@ -36,6 +40,26 @@ export default function TaskChecklist({ task, checklist, members, onUpdate }: Pr
                 setNewItem('');
                 onUpdate?.();
             }
+        });
+    };
+
+    const bulkTitles = bulkText.split('\n').map(l => l.trim()).filter(Boolean);
+
+    const handleBulkSubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (bulkTitles.length === 0) return;
+
+        router.post(route('task-checklists.bulk-store', task.id), { titles: bulkTitles }, {
+            preserveScroll: true,
+            onSuccess: () => {
+                toast.success(`${bulkTitles.length} ${bulkTitles.length === 1 ? 'item' : 'items'} added`);
+                setBulkText('');
+                setBulkMode(false);
+                onUpdate?.();
+            },
+            onError: () => {
+                toast.error('Failed to add items');
+            },
         });
     };
 
@@ -218,19 +242,63 @@ export default function TaskChecklist({ task, checklist, members, onUpdate }: Pr
                 )}
             </div>
 
-            {/* Add New Item */}
-            <form onSubmit={handleSubmit} className="flex space-x-2">
-                <Input
-                    value={newItem}
-                    onChange={(e) => setNewItem(e.target.value)}
-                    placeholder="Add checklist item..."
-                    className="flex-1"
-                />
-                <Button type="submit" size="sm" disabled={!newItem.trim()}>
-                    <Plus className="h-4 w-4 mr-2" />
-                    Add
-                </Button>
-            </form>
+            {/* Add New Item(s) */}
+            {bulkMode ? (
+                <form onSubmit={handleBulkSubmit} className="space-y-2">
+                    <Textarea
+                        value={bulkText}
+                        onChange={(e) => setBulkText(e.target.value)}
+                        onKeyDown={(e) => {
+                            // Ctrl/Cmd+Enter submits the whole list.
+                            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') handleBulkSubmit(e);
+                        }}
+                        placeholder={"Paste or type one item per line...\nTitle tag\nMeta description\nAlt text"}
+                        rows={4}
+                        autoFocus
+                    />
+                    <div className="flex items-center justify-between">
+                        <button
+                            type="button"
+                            onClick={() => { setBulkMode(false); setBulkText(''); }}
+                            className="text-xs text-gray-500 hover:text-gray-700"
+                        >
+                            Add single instead
+                        </button>
+                        <div className="flex items-center space-x-2">
+                            <span className="text-xs text-gray-500">
+                                {bulkTitles.length} {bulkTitles.length === 1 ? 'item' : 'items'}
+                            </span>
+                            <Button type="submit" size="sm" disabled={bulkTitles.length === 0}>
+                                <Plus className="h-4 w-4 mr-2" />
+                                Add {bulkTitles.length > 0 ? bulkTitles.length : ''}
+                            </Button>
+                        </div>
+                    </div>
+                </form>
+            ) : (
+                <div className="space-y-2">
+                    <form onSubmit={handleSubmit} className="flex space-x-2">
+                        <Input
+                            value={newItem}
+                            onChange={(e) => setNewItem(e.target.value)}
+                            placeholder="Add checklist item..."
+                            className="flex-1"
+                        />
+                        <Button type="submit" size="sm" disabled={!newItem.trim()}>
+                            <Plus className="h-4 w-4 mr-2" />
+                            Add
+                        </Button>
+                    </form>
+                    <button
+                        type="button"
+                        onClick={() => setBulkMode(true)}
+                        className="flex items-center text-xs text-gray-500 hover:text-gray-700"
+                    >
+                        <List className="h-3 w-3 mr-1" />
+                        Add multiple
+                    </button>
+                </div>
+            )}
         </div>
     );
 }

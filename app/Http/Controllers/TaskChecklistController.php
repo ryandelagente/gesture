@@ -31,6 +31,48 @@ class TaskChecklistController extends Controller
         return back();
     }
 
+    public function bulkStore(Request $request, Task $task)
+    {
+        $validated = $request->validate([
+            'titles' => 'required|array|min:1',
+            'titles.*' => 'required|string|max:255',
+        ]);
+
+        // Trim, drop blanks, and cap the batch to a sane size.
+        $titles = collect($validated['titles'])
+            ->map(fn ($t) => trim($t))
+            ->filter()
+            ->take(200)
+            ->values();
+
+        if ($titles->isEmpty()) {
+            return back()->withErrors(['titles' => __('No valid items provided.')]);
+        }
+
+        $maxOrder = (int) ($task->checklists()->max('order') ?? 0);
+        $now = now();
+
+        $rows = $titles->map(fn ($title, $i) => [
+            'task_id' => $task->id,
+            'title' => $title,
+            'is_completed' => false,
+            'order' => $maxOrder + $i + 1,
+            'assigned_to' => null,
+            'due_date' => null,
+            'created_by' => auth()->id(),
+            'created_at' => $now,
+            'updated_at' => $now,
+        ])->all();
+
+        // Single bulk insert (skips model events, so we recalc progress below).
+        TaskChecklist::insert($rows);
+
+        // New items are incomplete; recalculation keeps progress correct.
+        $task->update(['progress' => $task->calculateProgress()]);
+
+        return back()->with('success', __(':n checklist items added', ['n' => count($rows)]));
+    }
+
     public function update(Request $request, TaskChecklist $taskChecklist)
     {
         // Check if user can update checklist
