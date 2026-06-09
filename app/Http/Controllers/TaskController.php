@@ -23,7 +23,7 @@ class TaskController extends Controller
         $workspace = $user->currentWorkspace;
         $userWorkspaceRole = $workspace->getMemberRole($user);
         
-        $query = Task::with(['project', 'taskStage', 'assignedTo', 'creator', 'milestone'])
+        $query = Task::with(['project', 'taskStage', 'assignedTo', 'members:id,name,email', 'creator', 'milestone'])
             ->whereHas('project', function($q) use ($user, $userWorkspaceRole) {
                 $q->forWorkspace($user->current_workspace_id);
                 
@@ -218,9 +218,18 @@ class TaskController extends Controller
             'category' => 'nullable|in:web,content,general',
             'start_date' => 'nullable|date',
             'end_date' => 'nullable|date|after:start_date',
-            'assigned_to' => 'nullable|exists:users,id'
+            'assigned_to' => 'nullable|exists:users,id',
+            'assignee_ids' => 'nullable|array',
+            'assignee_ids.*' => 'integer|exists:users,id',
         ]);
         $validated['category'] = $validated['category'] ?? 'general';
+
+        // Multi-assignee: normalise to a unique list. Falls back to the legacy
+        // single `assigned_to` field if no array was sent.
+        $assigneeIds = array_values(array_unique(array_map('intval', $request->input('assignee_ids', []))));
+        if (empty($assigneeIds) && !empty($validated['assigned_to'])) {
+            $assigneeIds = [(int) $validated['assigned_to']];
+        }
 
         // Ensure project belongs to current workspace
         $project = Project::find($validated['project_id']);
@@ -233,17 +242,19 @@ class TaskController extends Controller
             ->ordered()
             ->first();
 
+        // assigned_to stays as the *primary* (first) assignee for backwards-compat
+        // with existing filters / queries; the full list lives in task_members.
+        $taskAttrs = collect($validated)->except(['assignee_ids'])->all();
+        $taskAttrs['assigned_to'] = $assigneeIds[0] ?? ($validated['assigned_to'] ?? null);
+
         $task = Task::create([
-            ...$validated,
+            ...$taskAttrs,
             'task_stage_id' => $firstStage->id,
-            'created_by' => auth()->id(),
-            'progress' => 0
+            'created_by'    => auth()->id(),
+            'progress'      => 0,
         ]);
 
-        // Notify the assignee if one was set.
-        if ($task->assigned_to) {
-            $this->sendTaskAssignedEmail($task, $task->assigned_to);
-        }
+        $this->syncTaskAssignees($task, $assigneeIds, []);
 
         return back()->with('success', __('Task created successfully!'));
     }
@@ -266,22 +277,49 @@ class TaskController extends Controller
             'start_date' => 'nullable|date',
             'end_date' => 'nullable|date|after:start_date',
             'assigned_to' => 'nullable|exists:users,id',
-            'milestone_id' => 'nullable|exists:project_milestones,id'
+            'milestone_id' => 'nullable|exists:project_milestones,id',
+            'assignee_ids' => 'nullable|array',
+            'assignee_ids.*' => 'integer|exists:users,id',
         ]);
 
-        $previousAssignee = $task->assigned_to;
-        $task->update($validated);
+        $previousAssignees = $task->members()->pluck('users.id')->map(fn ($x) => (int) $x)->all();
 
-        // Email only when the assignee actually changed to a different user.
-        if (
-            array_key_exists('assigned_to', $validated)
-            && $validated['assigned_to']
-            && (int) $validated['assigned_to'] !== (int) $previousAssignee
-        ) {
-            $this->sendTaskAssignedEmail($task->fresh(), (int) $validated['assigned_to']);
+        // Build the new assignee list (multi-assignee with single fallback).
+        $assigneeIds = array_values(array_unique(array_map('intval', $request->input('assignee_ids', []))));
+        if (empty($assigneeIds) && array_key_exists('assigned_to', $validated)) {
+            $assigneeIds = $validated['assigned_to'] ? [(int) $validated['assigned_to']] : [];
         }
 
+        // assigned_to mirrors the primary assignee so existing filters keep working.
+        $updateAttrs = collect($validated)->except(['assignee_ids'])->all();
+        if (!empty($assigneeIds) || array_key_exists('assigned_to', $validated)) {
+            $updateAttrs['assigned_to'] = $assigneeIds[0] ?? null;
+        }
+
+        $task->update($updateAttrs);
+
+        $this->syncTaskAssignees($task->fresh(), $assigneeIds, $previousAssignees);
+
         return back()->with('success', __('Task updated successfully!'));
+    }
+
+    /**
+     * Sync the task_members pivot to the supplied assignee list and email
+     * any newly-added assignee.  Re-running with the same list is a no-op.
+     */
+    private function syncTaskAssignees(Task $task, array $newIds, array $previousIds): void
+    {
+        $now = now();
+        $byId = auth()->id();
+        $sync = collect($newIds)->mapWithKeys(fn ($id) => [
+            (int) $id => ['assigned_by' => $byId, 'assigned_at' => $now],
+        ])->all();
+        $task->members()->sync($sync);
+
+        // Email each freshly added assignee (not the ones who were already on the task).
+        foreach (array_diff($newIds, $previousIds) as $newId) {
+            $this->sendTaskAssignedEmail($task, (int) $newId);
+        }
     }
 
     /**
@@ -553,31 +591,42 @@ class TaskController extends Controller
             $title = trim((string) ($r['title'] ?? ''));
             if ($title === '') { $skipped++; continue; }
 
-            $assignedTo = null;
+            // Accept either a single email or a comma/semicolon-separated list.
+            $assigneeIds = [];
             if (!empty($r['assigned_to_email'])) {
-                $assignedTo = $memberIdsByEmail[trim($r['assigned_to_email'])] ?? null;
+                foreach (preg_split('/[,;]+/', (string) $r['assigned_to_email']) as $em) {
+                    $em = strtolower(trim($em));
+                    if ($em === '') continue;
+                    $uid = $memberIdsByEmail->keyBy(fn ($v, $k) => strtolower($k))[$em] ?? null;
+                    if ($uid) $assigneeIds[] = (int) $uid;
+                }
+                $assigneeIds = array_values(array_unique($assigneeIds));
             }
 
             $attrs = [
-                'description'   => $r['description'] ?? null,
-                'priority'      => in_array(strtolower($r['priority'] ?? ''), $validPriority, true) ? strtolower($r['priority']) : 'medium',
-                'category'      => in_array(strtolower($r['category'] ?? ''), $validCategory, true) ? strtolower($r['category']) : 'general',
-                'start_date'    => !empty($r['start_date']) ? \Illuminate\Support\Carbon::parse($r['start_date']) : null,
-                'end_date'      => !empty($r['end_date'])   ? \Illuminate\Support\Carbon::parse($r['end_date'])   : null,
-                'assigned_to'   => $assignedTo,
+                'description' => $r['description'] ?? null,
+                'priority'    => in_array(strtolower($r['priority'] ?? ''), $validPriority, true) ? strtolower($r['priority']) : 'medium',
+                'category'    => in_array(strtolower($r['category'] ?? ''), $validCategory, true) ? strtolower($r['category']) : 'general',
+                'start_date'  => !empty($r['start_date']) ? \Illuminate\Support\Carbon::parse($r['start_date']) : null,
+                'end_date'    => !empty($r['end_date'])   ? \Illuminate\Support\Carbon::parse($r['end_date'])   : null,
+                'assigned_to' => $assigneeIds[0] ?? null,
             ];
 
             if (isset($existingTitles[$title])) {
-                Task::where('id', $existingTitles[$title])->update($attrs);
+                $task = Task::find($existingTitles[$title]);
+                $prev = $task->members()->pluck('users.id')->map(fn ($x) => (int) $x)->all();
+                $task->update($attrs);
+                $this->syncTaskAssignees($task, $assigneeIds, $prev);
                 $updated++;
             } else {
-                Task::create($attrs + [
+                $task = Task::create($attrs + [
                     'project_id'    => $project->id,
                     'title'         => $title,
                     'task_stage_id' => $stage->id,
                     'created_by'    => $user->id,
                     'progress'      => 0,
                 ]);
+                $this->syncTaskAssignees($task, $assigneeIds, []);
                 $created++;
             }
         }

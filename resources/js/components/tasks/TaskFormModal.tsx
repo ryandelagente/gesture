@@ -31,7 +31,9 @@ export default function TaskFormModal({ isOpen, onClose, task, projects, members
         category: task?.category || 'general',
         start_date: task?.start_date || '',
         end_date: task?.end_date || '',
-        assigned_to: task?.assigned_to?.id?.toString() || 'none'
+        assigned_to: task?.assigned_to?.id?.toString() || 'none',
+        assignee_ids: (((task as any)?.members as any[])?.map((m: any) => (m.id || m.user_id).toString()))
+            || (task?.assigned_to?.id ? [task.assigned_to.id.toString()] : []),
     });
 
     const [currentMilestones, setCurrentMilestones] = useState<ProjectMilestone[]>([]);
@@ -55,7 +57,9 @@ export default function TaskFormModal({ isOpen, onClose, task, projects, members
                 category: (task as any).category || 'general',
                 start_date: task.start_date?.split('T')[0] || '',
                 end_date: task.end_date?.split('T')[0] || '',
-                assigned_to: task.assigned_to?.id?.toString() || 'none'
+                assigned_to: task.assigned_to?.id?.toString() || 'none',
+                assignee_ids: (((task as any).members as any[])?.map((m: any) => (m.id || m.user_id).toString()))
+                    || (task.assigned_to?.id ? [task.assigned_to.id.toString()] : []),
             });
         } else {
             // Create mode - reset to defaults
@@ -68,7 +72,8 @@ export default function TaskFormModal({ isOpen, onClose, task, projects, members
                 category: 'general',
                 start_date: '',
                 end_date: '',
-                assigned_to: 'none'
+                assigned_to: 'none',
+                assignee_ids: [],
             });
             setCurrentMilestones([]);
             setCurrentMembers([]);
@@ -238,25 +243,49 @@ export default function TaskFormModal({ isOpen, onClose, task, projects, members
 
                         <div>
                             <label className="block text-sm font-medium text-gray-700 mb-2">
-                                Assign to
+                                Assignees
                             </label>
-                            <Select 
-                                value={formData.assigned_to} 
-                                onValueChange={(value) => setFormData({...formData, assigned_to: value})}
-                                disabled={!formData.project_id}
-                            >
-                                <SelectTrigger>
-                                    <SelectValue placeholder={!formData.project_id ? "Select project first" : currentMembers.length > 0 ? "Select assignee" : "No team members available"} />
-                                </SelectTrigger>
-                                <SelectContent className="z-[9999]">
-                                    <SelectItem value="none">Unassigned</SelectItem>
-                                    {currentMembers.map((member) => (
-                                        <SelectItem key={member.id} value={member.id.toString()}>
-                                            {member.name} {member.type !== 'client' ? '(Team)' : '(Client)'}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
+                            {!formData.project_id ? (
+                                <p className="text-xs text-muted-foreground">Select project first</p>
+                            ) : currentMembers.length === 0 ? (
+                                <p className="text-xs text-muted-foreground">No team members available</p>
+                            ) : (
+                                <div className="border border-gray-200 rounded-md p-2 max-h-40 overflow-y-auto space-y-1 bg-white">
+                                    {currentMembers.map((member: any) => {
+                                        const idStr = member.id.toString();
+                                        const checked = (formData.assignee_ids || []).includes(idStr);
+                                        return (
+                                            <label key={member.id} className="flex items-center gap-2 text-sm py-1 px-1 hover:bg-gray-50 rounded cursor-pointer">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={checked}
+                                                    onChange={(e) => {
+                                                        const set = new Set<string>(formData.assignee_ids || []);
+                                                        if (e.target.checked) set.add(idStr); else set.delete(idStr);
+                                                        const ids = Array.from(set);
+                                                        setFormData({
+                                                            ...formData,
+                                                            assignee_ids: ids,
+                                                            assigned_to: ids[0] ?? 'none',
+                                                        });
+                                                    }}
+                                                />
+                                                <span className="flex-1">{member.name}</span>
+                                                <span className="text-xs text-muted-foreground">
+                                                    {member.type !== 'client' ? 'Team' : 'Client'}
+                                                </span>
+                                            </label>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                            <p className="text-xs text-muted-foreground mt-1">
+                                {(formData.assignee_ids || []).length === 0
+                                    ? 'Unassigned'
+                                    : (formData.assignee_ids || []).length === 1
+                                    ? '1 assignee'
+                                    : `${(formData.assignee_ids || []).length} assignees — first one is the primary owner`}
+                            </p>
                         </div>
                     </div>
 
